@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Models\Visit;
 use Database\Seeders\ReferenceSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class InterestAndVisitFlowTest extends TestCase
@@ -212,6 +213,82 @@ class InterestAndVisitFlowTest extends TestCase
                 'scheduled_at' => now()->addDays(3)->toIso8601String(),
             ])
             ->assertStatus(422);
+    }
+
+    public function test_member_can_initiate_and_confirm_fedapay_interest_payment(): void
+    {
+        config(['services.fedapay.secret_key' => 'sk_sandbox_test_12345']);
+
+        Http::fake([
+            'https://sandbox-api.fedapay.com/v1/transactions' => Http::response([
+                'v1/transaction' => ['id' => 987654, 'status' => 'pending'],
+            ], 200),
+            'https://sandbox-api.fedapay.com/v1/transactions/987654/token' => Http::response([
+                'token' => 'tok_test',
+                'url' => 'https://sandbox-checkout.fedapay.com/tok_test',
+            ], 200),
+            'https://sandbox-api.fedapay.com/v1/transactions/987654' => Http::response([
+                'v1/transaction' => ['id' => 987654, 'status' => 'approved'],
+            ], 200),
+        ]);
+
+        $owner = $this->userWithRole('individual');
+        $member = $this->userWithRole('member');
+        $listing = $this->publishedListing($owner);
+
+        $this->actingAs($member, 'sanctum')
+            ->postJson("/api/v1/listings/{$listing->id}/interests/initiate-payment", [
+                'percentage' => 10,
+                'note' => 'Très intéressé',
+            ])
+            ->assertOk()
+            ->assertJsonPath('transaction_id', '987654')
+            ->assertJsonPath('payment_url', 'https://sandbox-checkout.fedapay.com/tok_test')
+            ->assertJsonPath('guaranteed_amount', 1000);
+
+        $this->actingAs($member, 'sanctum')
+            ->postJson("/api/v1/listings/{$listing->id}/interests/confirm-payment", [
+                'transaction_id' => '987654',
+                'percentage' => 10,
+                'note' => 'Très intéressé',
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.status', 'pending');
+
+        $this->assertDatabaseHas('interests', [
+            'listing_id' => $listing->id,
+            'user_id' => $member->id,
+            'percentage' => 10,
+            'guaranteed_amount' => 1000,
+        ]);
+
+        $this->assertDatabaseHas('listings', [
+            'id' => $listing->id,
+            'availability' => 'unavailable',
+        ]);
+    }
+
+    public function test_confirm_payment_rejects_unapproved_fedapay_transaction(): void
+    {
+        config(['services.fedapay.secret_key' => 'sk_sandbox_test_12345']);
+
+        Http::fake([
+            'https://sandbox-api.fedapay.com/v1/transactions/555' => Http::response([
+                'v1/transaction' => ['id' => 555, 'status' => 'declined'],
+            ], 200),
+        ]);
+
+        $owner = $this->userWithRole('individual');
+        $member = $this->userWithRole('member');
+        $listing = $this->publishedListing($owner);
+
+        $this->actingAs($member, 'sanctum')
+            ->postJson("/api/v1/listings/{$listing->id}/interests/confirm-payment", [
+                'transaction_id' => '555',
+            ])
+            ->assertStatus(422);
+
+        $this->assertDatabaseCount('interests', 0);
     }
 
     // ─── Helpers ───────────────────────────────────────────────────────────────

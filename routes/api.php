@@ -66,6 +66,8 @@ Route::prefix('v1')->group(function (): void {
         Route::delete('/me/saved-searches/{savedSearch}', [SavedSearchController::class, 'destroy']);
 
         Route::get('/me/interests', [InterestController::class, 'index']);
+        Route::post('/listings/{listing}/interests/initiate-payment', [InterestController::class, 'initiatePayment']);
+        Route::post('/listings/{listing}/interests/confirm-payment', [InterestController::class, 'confirmPayment']);
         Route::post('/listings/{listing}/interests', [InterestController::class, 'store']);
         Route::delete('/me/interests/{interest}', [InterestController::class, 'destroy']);
 

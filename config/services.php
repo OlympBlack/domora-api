@@ -35,4 +35,11 @@ return [
         ],
     ],
 
+    'fedapay' => [
+        'secret_key' => env('FEDAPAY_SECRET_KEY'),
+        'public_key' => env('FEDAPAY_PUBLIC_KEY'),
+        'env' => env('FEDAPAY_ENV', 'sandbox'),
+        'callback_url' => env('FEDAPAY_CALLBACK_URL', 'http://localhost:5173/paiement/retour'),
+    ],
+
 ];
